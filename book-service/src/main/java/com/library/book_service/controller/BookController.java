@@ -2,12 +2,15 @@ package com.library.book_service.controller;
 
 import com.library.book_service.dto.BookRequest;
 import com.library.book_service.dto.BookResponse;
-import com.library.book_service.dto.CopyResponse;
 import com.library.book_service.security.CurrentUser;
 import com.library.book_service.security.Role;
-import com.library.book_service.service.BookCopyService;
 import com.library.book_service.service.BookService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -18,64 +21,97 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/books")
 @Tag(name = "Books")
 public class BookController {
+    private final BookService bookService;
 
-    private final BookService books;
-    private final BookCopyService copies;
-
-    public BookController(BookService books, BookCopyService copies) {
-        this.books = books;
-        this.copies = copies;
+    public BookController(BookService bookService) {
+        this.bookService = bookService;
     }
 
     @GetMapping
-    @Operation(summary = "Search the catalog by title / author / categoryId (any logged-in user). 200")
-    public List<BookResponse> search(CurrentUser user,
-                                     @RequestParam(name = "title", required = false) String title,
-                                     @RequestParam(name = "author", required = false) String author,
-                                     @RequestParam(name = "categoryId", required = false) Long categoryId) {
-        return books.search(title, author, categoryId);
+    @Operation(summary = "List every book with its copy counts (any logged-in user)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "All books, including books with no available copy"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid identity headers")
+    })
+    public List<BookResponse> getAllBooks(CurrentUser user) {
+        return bookService.getAllBooks();
+    }
+
+    @GetMapping(params = "keyword")
+    @Operation(summary = "Search by one keyword in title, author, ISBN or category (any logged-in user)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Matching books, including books with no available copy"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid identity headers")
+    })
+    public List<BookResponse> searchBooks(CurrentUser user, @RequestParam("keyword") String keyword) {
+        return bookService.searchBooks(keyword);
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Get one book with copy counts. 200 / 404")
-    public BookResponse get(CurrentUser user, @PathVariable("id") Long id) {
-        return books.get(id);
+    @Operation(summary = "Get one book with copy counts and availability")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Book found"),
+            @ApiResponse(responseCode = "404", description = "Book not found")
+    })
+    public BookResponse getBookById(CurrentUser user, @PathVariable("id") Long id) {
+        return bookService.getBookById(id);
+    }
+
+    @GetMapping("/{id}/availability")
+    @Operation(summary = "true when the book has at least one AVAILABLE copy")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "true / false"),
+            @ApiResponse(responseCode = "404", description = "Book not found")
+    })
+    public Boolean checkAvailability(CurrentUser user, @PathVariable("id") Long id) {
+        return bookService.checkAvailability(id);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Add a book (LIBRARIAN, ADMIN). 201 / 400 / 403 / 404 category / 409 duplicate ISBN")
-    public BookResponse create(CurrentUser user, @Valid @RequestBody BookRequest body) {
-        user.requireRole(Role.LIBRARIAN, Role.ADMIN);
-        return books.create(body);
+    @Operation(summary = "Add a book (LIBRARIAN)")
+    @RequestBody(content = @Content(examples = @ExampleObject(
+            name = "valid request",
+            value = "{\"title\":\"Clean Code\",\"author\":\"Robert C. Martin\",\"isbn\":\"9780132350884\","
+                    + "\"category\":\"Programming\",\"description\":\"A handbook of agile software craftsmanship\"}")))
+    @ApiResponses({
+            @ApiResponse(responseCode = "201", description = "Book created"),
+            @ApiResponse(responseCode = "400", description = "Validation failed"),
+            @ApiResponse(responseCode = "403", description = "Role not allowed"),
+            @ApiResponse(responseCode = "409", description = "Duplicate ISBN")
+    })
+    public BookResponse addBook(CurrentUser user,
+                                @Valid @org.springframework.web.bind.annotation.RequestBody BookRequest body) {
+        user.requireRole(Role.LIBRARIAN);
+        return bookService.addBook(body);
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Update a book (LIBRARIAN, ADMIN). 200 / 400 / 403 / 404 / 409 duplicate ISBN")
-    public BookResponse update(CurrentUser user, @PathVariable("id") Long id, @Valid @RequestBody BookRequest body) {
-        user.requireRole(Role.LIBRARIAN, Role.ADMIN);
-        return books.update(id, body);
+    @Operation(summary = "Update a book (LIBRARIAN)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Book updated"),
+            @ApiResponse(responseCode = "400", description = "Validation failed"),
+            @ApiResponse(responseCode = "403", description = "Role not allowed"),
+            @ApiResponse(responseCode = "404", description = "Book not found"),
+            @ApiResponse(responseCode = "409", description = "Duplicate ISBN")
+    })
+    public BookResponse updateBook(CurrentUser user, @PathVariable("id") Long id,
+                                   @Valid @org.springframework.web.bind.annotation.RequestBody BookRequest body) {
+        user.requireRole(Role.LIBRARIAN);
+        return bookService.updateBook(id, body);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Delete a book and its copies (ADMIN). 204 / 403 / 404 / 409 a copy is borrowed")
-    public void delete(CurrentUser user, @PathVariable("id") Long id) {
-        user.requireRole(Role.ADMIN);
-        books.delete(id);
-    }
-
-    @GetMapping("/{bookId}/copies")
-    @Operation(summary = "List the physical copies of a book. 200 / 404")
-    public List<CopyResponse> copiesOf(CurrentUser user, @PathVariable("bookId") Long bookId) {
-        return copies.listForBook(bookId);
-    }
-
-    @PostMapping("/{bookId}/copies")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Add one physical copy, no body needed (LIBRARIAN, ADMIN). 201 / 403 / 404")
-    public CopyResponse addCopy(CurrentUser user, @PathVariable("bookId") Long bookId) {
-        user.requireRole(Role.LIBRARIAN, Role.ADMIN);
-        return copies.addCopy(bookId);
+    @Operation(summary = "Delete a book and its copies (LIBRARIAN)")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Book deleted"),
+            @ApiResponse(responseCode = "403", description = "Role not allowed"),
+            @ApiResponse(responseCode = "404", description = "Book not found"),
+            @ApiResponse(responseCode = "409", description = "A copy of this book is currently borrowed")
+    })
+    public void deleteBook(CurrentUser user, @PathVariable("id") Long id) {
+        user.requireRole(Role.LIBRARIAN);
+        bookService.deleteBook(id);
     }
 }

@@ -8,7 +8,6 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
-
     private final CurrentUserArgumentResolver currentUserResolver;
 
     public WebConfig(CurrentUserArgumentResolver currentUserResolver) {

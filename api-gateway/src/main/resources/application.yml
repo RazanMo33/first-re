@@ -1,6 +1,5 @@
-
 server:
-port: 8080
+  port: ${SERVER_PORT:8085}
 
 spring:
   application:
@@ -10,23 +9,39 @@ spring:
     gateway:
       server:
         webflux:
-          discovery:
-            locator:
-              enabled: true
-              lower-case-service-id: true
-
+          # No discovery locator: it would auto-expose EVERY service (including /internal/**)
+          # under /<service-name>/**. Only the routes below are reachable.
           routes:
+            - id: member-service-route
+              uri: lb://member-service
+              predicates:
+                - Path=/api/auth/**, /api/members/**
+
             - id: book-service-route
               uri: lb://book-service
               predicates:
                 - Path=/api/books/**
 
+            - id: loan-service-route
+              uri: lb://loan-service
+              predicates:
+                - Path=/api/loans/**
+
+            - id: fines-service-route
+              uri: lb://fines-service
+              predicates:
+                - Path=/api/fines/**
+
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
     register-with-eureka: true
     fetch-registry: true
-
   instance:
     prefer-ip-address: true
+
+security:
+  jwt:
+    # Must be the SAME Base64 value used by Member Service (signing) and Fines Service (verifying).
+    secret: ${JWT_SECRET:bGlicmFyeS1kZXYtc2VjcmV0LWtleS1jaGFuZ2UtdGhpczMyYnl0ZXMh}

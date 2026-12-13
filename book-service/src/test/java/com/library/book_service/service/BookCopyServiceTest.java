@@ -2,12 +2,13 @@ package com.library.book_service.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.library.book_service.domain.Book;
 import com.library.book_service.domain.BookCopy;
-import com.library.book_service.domain.Category;
-import com.library.book_service.domain.enums.BookCopyStatus;
+import com.library.book_service.domain.enums.CopyStatus;
+import com.library.book_service.dto.CopyRequest;
 import com.library.book_service.exception.BusinessRuleException;
 import com.library.book_service.exception.NotFoundException;
 import com.library.book_service.repository.BookCopyRepository;
@@ -21,41 +22,67 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class BookCopyServiceTest {
-
-    @Mock BookCopyRepository copies;
-    @Mock BookRepository books;
+    @Mock BookRepository bookRepository;
+    @Mock BookCopyRepository bookCopyRepository;
     @InjectMocks BookCopyService service;
 
+    private Book book() {
+        return new Book("t", "a", "i", "Programming");
+    }
+
     private BookCopy copy() {
-        return new BookCopy(new Book("t", "a", "i", new Category("c")));
+        return new BookCopy(book(), "B-1", "A1");
     }
 
     @Test
     void borrowSucceedsWhenAtomicUpdateChangesOneRow() {
-        when(copies.changeStatus(1L, BookCopyStatus.AVAILABLE, BookCopyStatus.BORROWED)).thenReturn(1);
-        when(copies.findById(1L)).thenReturn(Optional.of(copy()));
-        assertThat(service.borrow(1L)).isNotNull();
+        when(bookCopyRepository.changeStatus(1L, CopyStatus.AVAILABLE, CopyStatus.BORROWED)).thenReturn(1);
+        when(bookCopyRepository.findById(1L)).thenReturn(Optional.of(copy()));
+        assertThat(service.borrowCopy(1L)).isNotNull();
     }
 
     @Test
     void borrowFailsWith409WhenNotAvailable() {
-        when(copies.changeStatus(1L, BookCopyStatus.AVAILABLE, BookCopyStatus.BORROWED)).thenReturn(0);
-        when(copies.findById(1L)).thenReturn(Optional.of(copy()));
-        assertThatThrownBy(() -> service.borrow(1L)).isInstanceOf(BusinessRuleException.class);
+        when(bookCopyRepository.changeStatus(1L, CopyStatus.AVAILABLE, CopyStatus.BORROWED)).thenReturn(0);
+        when(bookCopyRepository.findById(1L)).thenReturn(Optional.of(copy()));
+        assertThatThrownBy(() -> service.borrowCopy(1L)).isInstanceOf(BusinessRuleException.class);
     }
 
     @Test
     void borrowFailsWith404WhenCopyMissing() {
-        when(copies.changeStatus(9L, BookCopyStatus.AVAILABLE, BookCopyStatus.BORROWED)).thenReturn(0);
-        when(copies.findById(9L)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.borrow(9L)).isInstanceOf(NotFoundException.class);
+        when(bookCopyRepository.changeStatus(9L, CopyStatus.AVAILABLE, CopyStatus.BORROWED)).thenReturn(0);
+        when(bookCopyRepository.findById(9L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.borrowCopy(9L)).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void returnIsIdempotentWhenCopyIsAlreadyAvailable() {
+        when(bookCopyRepository.changeStatus(1L, CopyStatus.BORROWED, CopyStatus.AVAILABLE)).thenReturn(0);
+        when(bookCopyRepository.findById(1L)).thenReturn(Optional.of(copy()));
+        assertThat(service.returnCopy(1L).status()).isEqualTo(CopyStatus.AVAILABLE);
     }
 
     @Test
     void removeBorrowedCopyIsRejected() {
         BookCopy c = copy();
-        c.setStatus(BookCopyStatus.BORROWED);
-        when(copies.findById(2L)).thenReturn(Optional.of(c));
-        assertThatThrownBy(() -> service.removeCopy(2L)).isInstanceOf(BusinessRuleException.class);
+        c.markAsBorrowed();
+        when(bookCopyRepository.findById(2L)).thenReturn(Optional.of(c));
+        assertThatThrownBy(() -> service.deleteBookCopy(2L)).isInstanceOf(BusinessRuleException.class);
+    }
+
+    @Test
+    void addCopyCreatesAnAvailableCopy() {
+        when(bookRepository.findById(1L)).thenReturn(Optional.of(book()));
+        when(bookCopyRepository.findByBarcode("B-1")).thenReturn(Optional.empty());
+        when(bookCopyRepository.save(any(BookCopy.class))).thenAnswer(i -> i.getArgument(0));
+        assertThat(service.addBookCopy(1L, new CopyRequest(" B-1 ", "A1")).status()).isEqualTo(CopyStatus.AVAILABLE);
+    }
+
+    @Test
+    void addCopyWithDuplicateBarcodeIsRejected() {
+        when(bookRepository.findById(1L)).thenReturn(Optional.of(book()));
+        when(bookCopyRepository.findByBarcode("B-1")).thenReturn(Optional.of(copy()));
+        assertThatThrownBy(() -> service.addBookCopy(1L, new CopyRequest("B-1", "A1")))
+                .isInstanceOf(BusinessRuleException.class);
     }
 }

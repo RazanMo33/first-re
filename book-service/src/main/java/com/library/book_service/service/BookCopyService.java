@@ -1,15 +1,17 @@
 package com.library.book_service.service;
 
-import static com.library.book_service.domain.enums.BookCopyStatus.AVAILABLE;
-import static com.library.book_service.domain.enums.BookCopyStatus.BORROWED;
+import static com.library.book_service.domain.enums.CopyStatus.AVAILABLE;
+import static com.library.book_service.domain.enums.CopyStatus.BORROWED;
 
 import com.library.book_service.domain.Book;
 import com.library.book_service.domain.BookCopy;
+import com.library.book_service.dto.CopyRequest;
 import com.library.book_service.dto.CopyResponse;
 import com.library.book_service.exception.BusinessRuleException;
 import com.library.book_service.exception.NotFoundException;
 import com.library.book_service.repository.BookCopyRepository;
 import com.library.book_service.repository.BookRepository;
+import java.util.Comparator;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,70 +19,83 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class BookCopyService {
+    private final BookRepository bookRepository;
+    private final BookCopyRepository bookCopyRepository;
 
-    private final BookCopyRepository copies;
-    private final BookRepository books;
-
-    public BookCopyService(BookCopyRepository copies, BookRepository books) {
-        this.copies = copies;
-        this.books = books;
+    public BookCopyService(BookRepository bookRepository, BookCopyRepository bookCopyRepository) {
+        this.bookRepository = bookRepository;
+        this.bookCopyRepository = bookCopyRepository;
     }
 
-    public List<CopyResponse> listForBook(Long bookId) {
-        if (!books.existsById(bookId)) {
+    public List<CopyResponse> getCopiesOfBook(Long bookId) {
+        if (!bookRepository.existsById(bookId)) {
             throw new NotFoundException("Book " + bookId + " not found");
         }
-        return copies.findByBookIdOrderById(bookId).stream().map(CopyResponse::from).toList();
+        return bookCopyRepository.findByBookId(bookId).stream()
+                .sorted(Comparator.comparing(BookCopy::getId))
+                .map(CopyResponse::from).toList();
     }
 
-    public CopyResponse get(Long copyId) {
-        return CopyResponse.from(find(copyId));
+    public CopyResponse getCopyById(Long copyId) {
+        return CopyResponse.from(findCopy(copyId));
     }
 
-    /** Adds one new physical copy; it starts as AVAILABLE. */
     @Transactional
-    public CopyResponse addCopy(Long bookId) {
-        Book book = books.findById(bookId)
-                .orElseThrow(() -> new NotFoundException("Book " + bookId + " not found"));
-        return CopyResponse.from(copies.save(new BookCopy(book)));
+    public CopyResponse addBookCopy(Long bookId, CopyRequest req) {
+        Book book = findBook(bookId);
+        String barcode = req.barcode().trim();
+        if (bookCopyRepository.findByBarcode(barcode).isPresent()) {
+            throw new BusinessRuleException("A copy with barcode " + barcode + " already exists");
+        }
+        return CopyResponse.from(bookCopyRepository.save(new BookCopy(book, barcode, blankToNull(req.shelfLocation()))));
     }
 
-    /** Business rule: a copy that is currently borrowed cannot be removed. */
     @Transactional
-    public void removeCopy(Long copyId) {
-        BookCopy copy = find(copyId);
-        if (copy.getStatus() == BORROWED) {
+    public CopyResponse updateBookCopy(Long copyId, CopyRequest req) {
+        BookCopy copy = findCopy(copyId);
+        String barcode = req.barcode().trim();
+        if (bookCopyRepository.findByBarcode(barcode).filter(other -> !other.getId().equals(copyId)).isPresent()) {
+            throw new BusinessRuleException("A copy with barcode " + barcode + " already exists");
+        }
+        copy.setBarcode(barcode);
+        copy.setShelfLocation(blankToNull(req.shelfLocation()));
+        return CopyResponse.from(copy);
+    }
+
+    @Transactional
+    public void deleteBookCopy(Long copyId) {
+        BookCopy copy = findCopy(copyId);
+        if (!copy.isAvailable()) {
             throw new BusinessRuleException("Copy " + copyId + " is borrowed and cannot be removed");
         }
-        copies.delete(copy);
+        bookCopyRepository.delete(copy);
     }
 
-    /**
-     * Called by Loan Service when a librarian approves a borrow request.
-     * AVAILABLE -> BORROWED in one atomic UPDATE: if two approvals race, only one gets 1 row changed.
-     */
     @Transactional
-    public CopyResponse borrow(Long copyId) {
-        if (copies.changeStatus(copyId, AVAILABLE, BORROWED) == 0) {
-            BookCopy copy = find(copyId);                                   // 404 if it does not exist
+    public CopyResponse borrowCopy(Long copyId) {
+        if (bookCopyRepository.changeStatus(copyId, AVAILABLE, BORROWED) == 0) {
+            BookCopy copy = findCopy(copyId);
             throw new BusinessRuleException("Copy " + copy.getId()
-                    + " is not available (status " + copy.getStatus() + ")"); // 409
+                    + " is not available (status " + copy.getCopyStatus() + ")");
         }
-        return CopyResponse.from(find(copyId));
+        return CopyResponse.from(findCopy(copyId));
     }
 
-    /**
-     * Called by Loan Service when a librarian confirms a return. BORROWED -> AVAILABLE.
-     * Idempotent: if the copy is already AVAILABLE nothing changes and we still answer 200,
-     * so Loan Service can safely retry.
-     */
     @Transactional
-    public CopyResponse giveBack(Long copyId) {
-        copies.changeStatus(copyId, BORROWED, AVAILABLE);
-        return CopyResponse.from(find(copyId));                             // 404 if missing
+    public CopyResponse returnCopy(Long copyId) {
+        bookCopyRepository.changeStatus(copyId, BORROWED, AVAILABLE);
+        return CopyResponse.from(findCopy(copyId));
     }
 
-    private BookCopy find(Long id) {
-        return copies.findById(id).orElseThrow(() -> new NotFoundException("Book copy " + id + " not found"));
+    private Book findBook(Long id) {
+        return bookRepository.findById(id).orElseThrow(() -> new NotFoundException("Book " + id + " not found"));
+    }
+
+    private BookCopy findCopy(Long id) {
+        return bookCopyRepository.findById(id).orElseThrow(() -> new NotFoundException("Book copy " + id + " not found"));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 }

@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS loans (
     return_confirmed_by BIGINT      NULL,
     status              VARCHAR(20) NOT NULL,
     PRIMARY KEY (id),
+    FOREIGN KEY(borrow_request_id) REFERENCES borrow_requests(id),
+    UNIQUE(borrow_request_id),
     CONSTRAINT chk_loan_status
         CHECK (status IN ('ACTIVE', 'RETURN_REQUESTED', 'RETURNED')),
     INDEX idx_loans_member (member_id),

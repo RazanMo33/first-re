@@ -1,5 +1,7 @@
+
 package com.library.fines_service.entity;
 
+import com.library.fines_service.exception.BusinessRuleException;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -58,9 +60,22 @@ public class Fine {
         this.returnDate = returnDate;
         this.overdueDays = overdueDays;
         this.dailyRate = dailyRate;
-        this.totalAmount = dailyRate.multiply(BigDecimal.valueOf(overdueDays));
+        this.totalAmount = dailyRate.multiply(BigDecimal.valueOf(overdueDays));  // FR-FIN-02
         this.status = FineStatus.UNPAID;
         this.createdAt = LocalDateTime.now();
+    }
+
+    /** BR-12: a fine that is already PAID cannot be paid again. */
+    public void assertUnpaid() {
+        if (status == FineStatus.PAID) {
+            throw new BusinessRuleException("Fine " + id + " is already paid");
+        }
+    }
+
+    /** BR-11 / FR-FIN-07: called only after a Librarian recorded the cash payment. */
+    public void markPaid() {
+        assertUnpaid();
+        status = FineStatus.PAID;
     }
 
     public Long getId() { return id; }

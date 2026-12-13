@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 @Aspect
 @Component
 public class ExecutionTimeAspect {
-
     private static final Logger log = LoggerFactory.getLogger(ExecutionTimeAspect.class);
 
     @Around("execution(* com.library.book_service.service..*(..))")
