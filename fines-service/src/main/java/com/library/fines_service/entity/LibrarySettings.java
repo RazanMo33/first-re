@@ -5,7 +5,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** FR-FIN-03: the daily fine rate set by the Admin. A single row (id = 1). */
+/** FR-FIN-03 */
 @Entity
 @Table(name = "library_settings")
 public class LibrarySettings {

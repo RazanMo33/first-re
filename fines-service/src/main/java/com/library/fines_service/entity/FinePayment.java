@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-/** FR-FIN-08: payment date, amount and the Librarian who recorded the cash payment. */
+/** FR-FIN-08 */
 @Entity
 @Table(name = "fine_payments")
 public class FinePayment {
@@ -12,7 +12,7 @@ public class FinePayment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** unique = one full payment per fine, so a fine can never be paid twice even under concurrent requests. */
+
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "fine_id", nullable = false, unique = true,
             foreignKey = @ForeignKey(name = "fk_payment_fine"))

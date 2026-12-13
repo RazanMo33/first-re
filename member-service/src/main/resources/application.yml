@@ -1,5 +1,5 @@
 server:
-  port: ${SERVER_PORT:8086}
+  port: ${SERVER_PORT:8081}
 
 spring:
   application:
@@ -26,7 +26,7 @@ springdoc:
 
 security:
   jwt:
-    # Base64 value. Must be the SAME in the Gateway (verifies) and Fines Service (verifies). Development default only.
+    # Same Base64 value as the Gateway and Fines Service.
     secret: ${JWT_SECRET:bGlicmFyeS1kZXYtc2VjcmV0LWtleS1jaGFuZ2UtdGhpczMyYnl0ZXMh}
     expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
 

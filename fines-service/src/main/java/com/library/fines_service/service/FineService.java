@@ -40,7 +40,7 @@ public class FineService {
         this.defaultDailyRate = defaultDailyRate;
     }
 
-    /** FR-FIN-01/02, BR-10: called by Loan Service only after a librarian confirms the physical return. */
+    /** FR-FIN-01/02, BR-10 */
     @Transactional
     public FineResponse generateForReturnedLoan(Long loanId) {
         return fines.findByLoanId(loanId).map(FineResponse::from).orElseGet(() -> {
@@ -73,16 +73,13 @@ public class FineService {
     }
 
     /**
-     * FR-FIN-05..08, BR-11, BR-12: the Librarian records the cash payment.
-     * The fine becomes PAID and the payment row is stored in the SAME transaction, so a fine is never
-     * PAID without a payment (OCL invariant), and if anything fails the fine stays UNPAID.
-     */
+     * FR-FIN-05..08, BR-11, BR-12*/
     @Transactional
     public PaymentResponse recordPayment(Long fineId, BigDecimal amount, Long librarianId) {
         Fine fine = fines.findById(fineId)
                 .orElseThrow(() -> new NotFoundException("Fine " + fineId + " was not found"));
         fine.assertUnpaid();                                                   // BR-12
-        if (amount == null || amount.compareTo(fine.getTotalAmount()) != 0) {  // no partial payments
+        if (amount == null || amount.compareTo(fine.getTotalAmount()) != 0) {  
             throw new BusinessRuleException("Payment must equal the full fine amount: " + fine.getTotalAmount());
         }
         fine.markPaid();                                                       // BR-11
@@ -95,7 +92,7 @@ public class FineService {
         return payments.findAllByOrderByPaymentDateDesc().stream().map(PaymentResponse::from).toList();
     }
 
-    /** FR-FIN-03: the Admin-set rate; falls back to library.fine.daily-rate until an Admin sets one. */
+    /** FR-FIN-03 */
     @Transactional(readOnly = true)
     public BigDecimal currentDailyRate() {
         return settings.findById(LibrarySettings.SINGLETON_ID)
@@ -110,7 +107,7 @@ public class FineService {
                 .orElseGet(() -> new DailyRateResponse(defaultDailyRate, null, null));
     }
 
-    /** FR-FIN-03: affects only fines created afterwards; existing fines keep the rate they were calculated with. */
+    /** FR-FIN-03 */
     @Transactional
     public DailyRateResponse updateDailyRate(BigDecimal newRate, Long adminId) {
         if (newRate == null || newRate.signum() <= 0) {

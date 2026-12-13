@@ -34,10 +34,8 @@ library:
 
 security:
   jwt:
-    # Development fallback only. Replace with the exact shared signing key/config used by Members Service.
     secret: ${JWT_SECRET:bGlicmFyeS1kZXYtc2VjcmV0LWtleS1jaGFuZ2UtdGhpczMyYnl0ZXMh}
   internal:
-    # Set the same value in Loan Service. Never use this development value in production.
     api-key: ${INTERNAL_SERVICE_API_KEY:dev-internal-key-change-me}
 
 springdoc:

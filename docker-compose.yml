@@ -1,0 +1,90 @@
+name: library
+
+x-service: &service
+  restart: on-failure
+  depends_on:
+    mysql:
+      condition: service_healthy
+    eureka-server:
+      condition: service_started
+
+x-env: &env
+  DB_USERNAME: root
+  DB_PASSWORD: ${DB_PASSWORD:-root12345}
+  EUREKA_URL: http://eureka-server:8761/eureka/
+  JWT_SECRET: ${JWT_SECRET:-bGlicmFyeS1kZXYtc2VjcmV0LWtleS1jaGFuZ2UtdGhpczMyYnl0ZXMh}
+  INTERNAL_SERVICE_API_KEY: ${INTERNAL_SERVICE_API_KEY:-dev-internal-key-change-me}
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-root12345}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${DB_PASSWORD:-root12345}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  eureka-server:
+    build: ./eureka-server
+    ports:
+      - "8761:8761"
+
+  member-service:
+    <<: *service
+    build: ./member-service
+    environment:
+      <<: *env
+      SERVER_PORT: 8081
+      DB_URL: jdbc:mysql://mysql:3306/member_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    ports:
+      - "8081:8081"
+
+  book-service:
+    <<: *service
+    build: ./book-service
+    environment:
+      <<: *env
+      DB_URL: jdbc:mysql://mysql:3306/book_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    ports:
+      - "8082:8082"
+
+  loan-service:
+    <<: *service
+    build: ./loans-service
+    environment:
+      <<: *env
+      DB_URL: jdbc:mysql://mysql:3306/loan_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    ports:
+      - "8083:8083"
+
+  fines-service:
+    <<: *service
+    build: ./fines-service
+    environment:
+      <<: *env
+      DB_URL: jdbc:mysql://mysql:3306/fines_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    ports:
+      - "8084:8084"
+
+  api-gateway:
+    <<: *service
+    build: ./api-gateway
+    environment:
+      <<: *env
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - api-gateway
+    ports:
+      - "3000:80"
+
+volumes:
+  mysql-data:

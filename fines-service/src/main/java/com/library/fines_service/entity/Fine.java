@@ -65,14 +65,14 @@ public class Fine {
         this.createdAt = LocalDateTime.now();
     }
 
-    /** BR-12: a fine that is already PAID cannot be paid again. */
+    /** BR-12*/
     public void assertUnpaid() {
         if (status == FineStatus.PAID) {
             throw new BusinessRuleException("Fine " + id + " is already paid");
         }
     }
 
-    /** BR-11 / FR-FIN-07: called only after a Librarian recorded the cash payment. */
+    /** BR-11 / FR-FIN-07 */
     public void markPaid() {
         assertUnpaid();
         status = FineStatus.PAID;

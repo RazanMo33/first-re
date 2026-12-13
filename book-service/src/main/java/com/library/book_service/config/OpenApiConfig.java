@@ -14,7 +14,7 @@ public class OpenApiConfig {
     OpenAPI booksOpenApi() {
         return new OpenAPI().info(new Info().title("Library Book Service API")
                 .version("1.0.0")
-                .description("Book catalog, categories and physical copies. "
+                .description("Book catalog and physical copies. "
                         + "Identity comes from the X-User-Id / X-User-Role headers set by the API Gateway."));
     }
 

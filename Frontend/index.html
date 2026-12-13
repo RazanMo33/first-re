@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library</title>
+<style>
+:root{--bg:#f3f5f4;--ink:#16221f;--mute:#5b6b66;--line:#cfd8d4;--acc:#1b6b5a;--bad:#a3382e;--card:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#121816;--ink:#e6eeeb;--mute:#97a8a2;--line:#2c3a36;--acc:#4fb39d;--bad:#e0786d;--card:#1a2320}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:1rem;align-items:center;justify-content:space-between;padding:1rem 1.5rem;border-bottom:1px solid var(--line);background:var(--card)}
+h1,h2{font-family:Georgia,serif;font-weight:600;margin:0}
+h1{font-size:1.4rem}h2{font-size:1.15rem;margin:1.5rem 0 .5rem}
+nav{display:flex;flex-wrap:wrap;gap:.25rem;padding:.5rem 1.5rem}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:.5rem .75rem;color:var(--mute);cursor:pointer;font:inherit}
+nav button[aria-current=true]{color:var(--ink);border-color:var(--acc)}
+main{padding:0 1.5rem 3rem;max-width:1100px}
+.box{max-width:360px;margin:3rem auto;padding:1.5rem;background:var(--card);border:1px solid var(--line);border-radius:6px}
+label{display:block;margin:.75rem 0 .25rem;font-size:.9rem;color:var(--mute)}
+input,select{width:100%;padding:.5rem;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font:inherit}
+button.p,td button{padding:.35rem .75rem;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:4px;cursor:pointer;font:inherit;margin-right:.25rem}
+td button.d{background:none;color:var(--bad);border-color:var(--bad)}
+.box button.p{width:100%;margin-top:1rem;padding:.6rem}
+.bar,.row{display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap}.bar input{flex:1;min-width:200px}.row input{flex:1;min-width:120px}
+.row button{padding:.5rem 1rem;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:4px;cursor:pointer;font:inherit}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{padding:.5rem .75rem;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--mute);font-weight:500}
+.empty{color:var(--mute);padding:1rem 0}
+#msg{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);padding:.6rem 1rem;border-radius:4px;background:var(--ink);color:var(--bg);display:none;max-width:90vw}
+#msg.err{background:var(--bad);color:#fff}
+a,button:focus-visible,input:focus-visible{outline-offset:2px}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc)}
+.sw{text-align:center;margin-top:1rem;font-size:.9rem;color:var(--mute)}.sw a{color:var(--acc);cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="msg" role="status"></div>
+<script>
+const API = 'http://localhost:8080';
+let token = sessionStorage.getItem('token');
+let me = JSON.parse(sessionStorage.getItem('user') || 'null');
+let tab = 0, cache = [];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(text, bad) {
+  const m = $('#msg');
+  m.textContent = text; m.className = bad ? 'err' : ''; m.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', 4000);
+}
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch(API + path, {
+    method,
+    headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})},
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    const fields = data && data.errors ? Object.entries(data.errors).map(([k, v]) => k + ': ' + v).join('; ') : '';
+    throw new Error((data && data.message ? data.message : 'Request failed (' + res.status + ')') + (fields ? ' - ' + fields : ''));
+  }
+  return data;
+}
+
+function table(rows, cols, acts) {
+  if (!rows.length) return '<p class="empty">Nothing here yet.</p>';
+  const head = cols.map(c => '<th>' + c[0] + '</th>').join('') + (acts ? '<th></th>' : '');
+  const body = rows.map(r => '<tr>' + cols.map(c => '<td>' + esc(c[1](r)) + '</td>').join('') +
+    (acts ? '<td>' + acts(r).map(a => `<button class="${a[3] || ''}" data-a="${a[1]}" data-id="${a[2]}">${a[0]}</button>`).join('') + '</td>' : '') + '</tr>').join('');
+  return `<div class="wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+const view = html => $('#main').innerHTML = html;
+const val = id => $('#' + id).value.trim();
+const day = d => d ? String(d).slice(0, 10) : '';
+
+/* ---------- screens ---------- */
+function loginScreen(register) {
+  $('#app').innerHTML = `<div class="box"><h1>Library</h1>
+    <form id="f">${register ? '<label for="n">Name</label><input id="n" required>' : ''}
+    <label for="e">Email</label><input id="e" type="email" required>
+    <label for="p">Password</label><input id="p" type="password" required>
+    <button class="p">${register ? 'Create account' : 'Log in'}</button></form>
+    <p class="sw">${register ? 'Already registered? <a id="sw">Log in</a>' : 'New member? <a id="sw">Create an account</a>'}</p></div>`;
+  $('#sw').onclick = () => loginScreen(!register);
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      if (register) await api('/api/auth/register', 'POST', {name: val('n'), email: val('e'), password: val('p')});
+      const r = await api('/api/auth/login', 'POST', {email: val('e'), password: val('p')});
+      token = r.accessToken; me = r.user;
+      sessionStorage.setItem('token', token); sessionStorage.setItem('user', JSON.stringify(me));
+      shell();
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+const TABS = {
+  MEMBER: [['Books', books], ['My requests', myRequests], ['My loans', myLoans], ['My fines', myFines]],
+  LIBRARIAN: [['Books', books], ['Borrow requests', pending], ['Returns', returns], ['Renewals', renewals], ['Fines', fines]],
+  ADMIN: [['Accounts', accounts], ['Fines', fines], ['Daily rate', rate]]
+};
+
+function shell() {
+  const tabs = TABS[me.role];
+  $('#app').innerHTML = `<header><h1>Library</h1><span>${esc(me.name)} (${me.role.toLowerCase()}) <a href="#" id="out">Log out</a></span></header>
+    <nav>${tabs.map((t, i) => `<button data-tab="${i}">${t[0]}</button>`).join('')}</nav><main id="main"></main>`;
+  $('#out').onclick = e => { e.preventDefault(); sessionStorage.clear(); token = me = null; loginScreen(); };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => open(+b.dataset.tab));
+  open(0);
+}
+
+async function open(i) {
+  tab = i;
+  document.querySelectorAll('nav button').forEach((b, k) => b.setAttribute('aria-current', k === i));
+  try { await TABS[me.role][i][1](); } catch (e) { toast(e.message, true); view('<p class="empty">Could not load this page.</p>'); }
+}
+
+async function books(q = '') {
+  const d = await api('/api/books' + (q ? '?keyword=' + encodeURIComponent(q) : ''));
+  const lib = me.role === 'LIBRARIAN';
+  view(`<div class="bar"><input id="q" aria-label="Search books" placeholder="Search by title, author, ISBN or category" value="${esc(q)}"><button class="p" data-a="search" style="padding:.5rem 1rem;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:4px">Search</button></div>` +
+    (lib ? `<h2>Add a book</h2><div class="row"><input id="bt" placeholder="Title"><input id="ba" placeholder="Author"><input id="bi" placeholder="ISBN"><input id="bc" placeholder="Category"><button data-a="addBook">Add book</button></div>
+    <h2>Add a copy</h2><div class="row"><input id="cb" placeholder="Book id"><input id="cc" placeholder="Barcode"><input id="cs" placeholder="Shelf (optional)"><button data-a="addCopy">Add copy</button></div>` : '') +
+    '<h2>Catalog</h2>' + table(d, [['Id', b => b.id], ['Title', b => b.title], ['Author', b => b.author], ['ISBN', b => b.isbn], ['Category', b => b.category], ['Available', b => b.availableCopies + ' of ' + b.totalCopies]],
+      b => [['Copies', 'copies', b.id]]) + '<div id="copies"></div>');
+}
+async function myRequests() {
+  const d = await api('/api/loans/borrow-requests/my');
+  view('<h2>My borrow requests</h2>' + table(d, [['Id', r => r.id], ['Copy', r => r.bookCopyId], ['Requested', r => day(r.requestDate)], ['Status', r => r.status]],
+    r => r.status === 'PENDING' ? [['Cancel', 'cancelReq', r.id, 'd']] : []));
+}
+async function myLoans() {
+  const d = await api('/api/loans/my');
+  view('<h2>My loans</h2>' + table(d, [['Id', l => l.id], ['Copy', l => l.bookCopyId], ['Borrowed', l => day(l.borrowDate)], ['Due', l => day(l.dueDate)], ['Returned', l => day(l.returnDate)], ['Status', l => l.status]],
+    l => l.status === 'ACTIVE' ? [['Request return', 'retReq', l.id], ['Ask to renew', 'renReq', l.id]] : []));
+}
+async function myFines() {
+  const d = await api('/api/fines/member/' + me.id);
+  view('<h2>My fines</h2>' + table(d, [['Loan', f => f.loanId], ['Overdue days', f => f.overdueDays], ['Rate', f => f.dailyRate], ['Total', f => f.totalAmount], ['Status', f => f.status]]));
+}
+async function pending() {
+  const d = await api('/api/loans/borrow-requests/pending');
+  view('<h2>Pending borrow requests</h2>' + table(d, [['Id', r => r.id], ['Member', r => r.memberId], ['Copy', r => r.bookCopyId], ['Requested', r => day(r.requestDate)]],
+    r => [['Approve', 'appReq', r.id], ['Reject', 'rejReq', r.id, 'd']]));
+}
+async function returns() {
+  const d = await api('/api/loans/return-requests');
+  view('<h2>Returns waiting for confirmation</h2>' + table(d, [['Loan', l => l.id], ['Member', l => l.memberId], ['Copy', l => l.bookCopyId], ['Due', l => day(l.dueDate)], ['Overdue days', l => l.overdueDays]],
+    l => [['Confirm return', 'confirm', l.id]]));
+}
+async function renewals() {
+  const d = await api('/api/loans/renewal-requests/pending');
+  view('<h2>Pending renewals</h2>' + table(d, [['Id', r => r.id], ['Loan', r => r.loanId], ['Member', r => r.memberId], ['Requested', r => day(r.requestDate)]],
+    r => [['Approve', 'appRen', r.id], ['Reject', 'rejRen', r.id, 'd']]));
+}
+async function fines() {
+  cache = await api('/api/fines');
+  const lib = me.role === 'LIBRARIAN';
+  view('<h2>Fines</h2>' + table(cache, [['Id', f => f.id], ['Member', f => f.memberId], ['Loan', f => f.loanId], ['Overdue days', f => f.overdueDays], ['Total', f => f.totalAmount], ['Status', f => f.status]],
+    f => lib && f.status === 'UNPAID' ? [['Record cash payment', 'pay', f.id]] : []));
+}
+async function accounts() {
+  const d = await api('/api/members');
+  view(`<h2>Create an account</h2><div class="row"><input id="an" placeholder="Name"><input id="ae" placeholder="Email"><input id="ap" type="password" placeholder="Password (8+ characters)">
+    <select id="ar" style="max-width:160px"><option>MEMBER</option><option>LIBRARIAN</option></select><button data-a="addUser">Create</button></div><h2>Accounts</h2>` +
+    table(d, [['Id', u => u.id], ['Name', u => u.name], ['Email', u => u.email], ['Role', u => u.role], ['Status', u => u.accountStatus]],
+      u => u.role === 'ADMIN' ? [] : [u.accountStatus === 'ACTIVE' ? ['Disable', 'disable', u.id, 'd'] : ['Enable', 'enable', u.id]]));
+}
+async function rate() {
+  const r = await api('/api/fines/settings/daily-rate');
+  view(`<h2>Daily fine rate</h2><p>Current rate: <strong>${esc(r.dailyRate)}</strong> per overdue day. A new rate applies only to fines created afterwards.</p>
+    <div class="row"><input id="dr" placeholder="New daily rate, e.g. 7.50"><button data-a="setRate">Save rate</button></div>`);
+}
+
+/* ---------- actions ---------- */
+const post = (p, b) => api(p, 'POST', b);
+const A = {
+  search: async () => { await books(val('q')); return false; },
+  copies: async id => {
+    const c = await api(`/api/books/${id}/copies`);
+    $('#copies').innerHTML = '<h2>Copies of book ' + id + '</h2>' + table(c, [['Copy id', x => x.id], ['Barcode', x => x.barcode], ['Shelf', x => x.shelfLocation], ['Status', x => x.status]],
+      x => me.role === 'MEMBER' && x.status === 'AVAILABLE' ? [['Request to borrow', 'borrow', x.id]] : []);
+    return false;
+  },
+  borrow: async id => { await post('/api/loans/borrow-requests', {bookCopyId: +id}); toast('Borrow request sent'); return false; },
+  addBook: async () => { await post('/api/books', {title: val('bt'), author: val('ba'), isbn: val('bi'), category: val('bc')}); toast('Book added'); },
+  addCopy: async () => { await post(`/api/books/${val('cb')}/copies`, {barcode: val('cc'), shelfLocation: val('cs') || null}); toast('Copy added'); },
+  cancelReq: async id => { await post(`/api/loans/borrow-requests/${id}/cancel`); toast('Request cancelled'); },
+  retReq: async id => { await post(`/api/loans/${id}/return-request`); toast('Return requested'); },
+  renReq: async id => { await post(`/api/loans/${id}/renewal-requests`); toast('Renewal requested'); },
+  appReq: async id => { await post(`/api/loans/borrow-requests/${id}/approve`); toast('Request approved'); },
+  rejReq: async id => { await post(`/api/loans/borrow-requests/${id}/reject`); toast('Request rejected'); },
+  confirm: async id => { await post(`/api/loans/${id}/confirm-return`); toast('Return confirmed'); },
+  appRen: async id => { await post(`/api/loans/renewal-requests/${id}/approve`); toast('Renewal approved'); },
+  rejRen: async id => { await post(`/api/loans/renewal-requests/${id}/reject`); toast('Renewal rejected'); },
+  pay: async id => {
+    const f = cache.find(x => x.id == id);
+    const amount = prompt('Cash received (must equal the full fine):', f.totalAmount);
+    if (amount === null) return false;
+    await post(`/api/fines/${id}/payments`, {amount: Number(amount)}); toast('Payment recorded');
+  },
+  addUser: async () => { await post('/api/members', {name: val('an'), email: val('ae'), password: val('ap'), role: val('ar')}); toast('Account created'); },
+  disable: async id => { await api(`/api/members/${id}/disable`, 'PATCH'); toast('Account disabled'); },
+  enable: async id => { await api(`/api/members/${id}/enable`, 'PATCH'); toast('Account enabled'); },
+  setRate: async () => { await api('/api/fines/settings/daily-rate', 'PUT', {dailyRate: Number(val('dr'))}); toast('Rate saved'); }
+};
+
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('button[data-a]');
+  if (!b) return;
+  try {
+    if (await A[b.dataset.a](b.dataset.id) !== false) await open(tab);
+  } catch (e) { toast(e.message, true); }
+});
+
+token && me ? shell() : loginScreen();
+</script>
+</body>
+</html>

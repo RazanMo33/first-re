@@ -1,4 +1,5 @@
-package com.library.api_gateway.filter; // change to match your gateway's base package
+package com.library.api_gateway.filter;
+
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -16,6 +17,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -25,19 +27,18 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 /**
- * The single place where identity is decided:
- *  1. blocks internal endpoints and the copy-state endpoints that only Loan Service may call;
- *  2. removes any X-User-Id / X-User-Role sent by the client (they could be forged);
- *  3. verifies the JWT (HS256, same secret as Member Service) and checks it has not expired;
- *  4. sets X-User-Id (= sub) and X-User-Role (= first value of the "roles" claim) for Book and Loan.
- * The Authorization header is forwarded unchanged because Fines Service validates the JWT itself.
+ * Decides identity for every request:
+ *  1. blocks internal endpoints and the copy-state endpoints only Loan Service may call;
+ *  2. removes client-sent X-User-Id / X-User-Role / X-Internal-Service-Key;
+ *  3. verifies the JWT (HS256, shared secret) and its expiry;
+ *  4. sets X-User-Id (sub) and X-User-Role (first "roles" value) for Book and Loan.
+ * Authorization is forwarded unchanged because Fines Service validates the JWT itself.
  */
 @Component
 public class JwtAuthFilter implements GlobalFilter, Ordered {
 
     private static final Set<String> PUBLIC_PATHS = Set.of("/api/auth/login", "/api/auth/register");
     private static final Set<String> ROLES = Set.of("MEMBER", "LIBRARIAN", "ADMIN");
-    /** Only Loan Service may change a copy's status; members and librarians must go through loans. */
     private static final Pattern COPY_STATE = Pattern.compile("^/api/books/copies/[^/]+/(borrow|return)$");
 
     private final byte[] secret;
@@ -53,6 +54,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
+
+        if (request.getMethod() == HttpMethod.OPTIONS) {
+            return chain.filter(exchange);
+        }
 
         if (path.startsWith("/internal") || COPY_STATE.matcher(path).matches()) {
             return error(exchange, HttpStatus.FORBIDDEN, "This endpoint is not available through the gateway");
